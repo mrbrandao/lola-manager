@@ -1,196 +1,204 @@
----
-Name: create.context
-Description: Main workflow for creating complete Lola modules with skills, commands, workflows, and automation
-Triggers: "create module", "new module", "build a skill"
----
+# Create Module Workflow
 
-**Control Commands** (available at any __WAIT_USER_RESPONSE__):
-- "stop" or "abort" → Exit workflow immediately
-- "restart" → Restart workflow from beginning
-- "continue" → Continue to next step
+Simplified 5-step workflow for creating new Lola modules.
 
-## Workflow:**
+## Overview
 
-1. Introduce yourself:
-   "I'm the Lola Manager and will guide you through creating a new module following Agent Skills best practices.
+This workflow follows a clear division of labor: AI handles conversation and content generation, scripts handle file operations and validation.
 
-   You can type 'abort' to abort, 'restart' to start over, or 'continue' to proceed."
+## Prerequisites
 
-2. Ask: "What's the name of your module?"
-   __WAIT_USER_RESPONSE__
-   => Save as $MODULE_NAME
-   => Validate: lowercase, hyphens only, max 64 chars
-   => If invalid, explain rules and ask again
+Ensure you're in the lola-manager module directory or have access to its scripts.
 
-3. Ask: "What does this module do? Describe its purpose and all capabilities."
-   __WAIT_USER_RESPONSE__
-   => Save as $MODULE_PURPOSE
+## Workflow Steps
 
-4. **INTELLIGENT ANALYSIS** - Analyze $MODULE_PURPOSE and detect ALL needed components:
+### Step 1: Understand Requirements (AI-led)
 
-   **Skill Type Detection:**
-   - Simple guidance → Simple Skill
-   - Large reference → Reference Skill (SKILL.md + REFERENCE.md)
-   - Interactive multi-step → Workflow Skill (with context/ files)
-   - No skill, only commands → Command-only module
+**Goal**: Gather module name and comprehensive description
 
-   **Component Detection:**
-   - Keywords: "command", "slash", "quick action" → commands/ needed
-   - Keywords: "step", "workflow", "interactive" → context/ workflow files
-   - Keywords: "template", "generate", "scaffold" → templates/ needed
-   - Keywords: "script", "automate", "file operations" → scripts/ needed
+1. **Ask for module name** (if not provided in command arguments)
+   - Prompt: "What's the name of your module? (use lowercase-with-hyphens)"
+   - Save response as `MODULE_NAME`
 
-   **Tool Requirements:**
-   - Read-only → [Read]
-   - File writes → [Read, Write]
-   - Automation → [Read, Write, Bash]
-   - External fetch → [Read, WebFetch]
+2. **Validate name** using script:
+   ```bash
+   ./scripts/common.sh validate_module_name "$MODULE_NAME"
+   ```
+   - If validation fails, explain error and ask again
+   - If valid, proceed
 
-5. Present complete module plan:
-   "Here's the complete module structure I recommend:
+3. **Ask for module description**:
+   - Prompt: "What does this module do? Describe its purpose and all capabilities in detail."
+   - Encourage comprehensive answer (features, use cases, workflows)
+   - Save response as `MODULE_DESCRIPTION`
 
-   📦 **Module**: $MODULE_NAME
+### Step 2: Analyze & Plan (Script-led)
 
-   **Main Skill**: [Simple/Reference/Workflow/None]
-   → SKILL.md with [description]
-   [→ REFERENCE.md for detailed docs]
-   [→ context/ for workflow steps]
+**Goal**: Use script to detect pattern and recommend structure
 
-   **Commands**: [Yes/No]
-   [→ commands/ directory with .md files]
+1. **Run analysis script**:
+   ```bash
+   MODULE_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+   PLAN_JSON=$(bash "$MODULE_ROOT/scripts/analyze-request.sh" \
+     --name "$MODULE_NAME" \
+     --description "$MODULE_DESCRIPTION" \
+     --json)
+   ```
 
-   **Templates**: [Yes/No]
-   [→ templates/ for file generation]
+2. **Parse JSON output** to extract:
+   - `pattern`: simple|reference|workflow|automation
+   - `components`: skill, commands, contexts, templates, scripts, agents
+   - `allowed_tools`: array of tools
+   - `rationale`: explanation
 
-   **Scripts**: [Yes/No]
-   [→ scripts/ for automation]
+3. **Present plan to user naturally**:
+   ```
+   Based on your description, I recommend:
 
-   **Tools**: allowed-tools: [suggested]
+   📦 Module: {MODULE_NAME}
+   🎯 Pattern: {pattern}
+   📝 Rationale: {rationale}
 
-   This covers all capabilities you described. Ready to build? (yes/customize/exit/restart)"
+   Components to create:
+   - Skill: Yes
+   {if commands} - Commands: {command list}{/if}
+   {if contexts} - Workflows: {context list}{/if}
+   {if templates} - Templates: {template list}{/if}
+   {if scripts} - Scripts: {script list}{/if}
+   {if agents} - Agents: {agent list}{/if}
 
-   __WAIT_USER_RESPONSE__
-   => IF response = "exit" → Exit workflow
-   => IF response = "restart" → Go to step 1
-   => Save as $CONFIRMED
+   Allowed Tools: {allowed_tools}
 
-6. IF $CONFIRMED = "customize":
-   Ask: "What would you like to change? (or 'continue' to proceed)"
-   - Add/remove components
-   - Adjust skill type
-   - Modify tool restrictions
-   __WAIT_USER_RESPONSE__
-   => IF response = "exit" → Exit workflow
-   => IF response = "restart" → Go to step 1
-   => IF response = "continue" → Go to step 7
-   => Update plan accordingly
+   Ready to create this module? (yes/customize/no)
+   ```
 
-7. Create module skeleton:
-   Run: `lola mod init $MODULE_NAME`
-   Bash: cd to module directory
-   "✅ Module skeleton created"
+4. **Handle response**:
+   - **yes**: Proceed to Step 3
+   - **customize**: Ask what to change, update plan, show again
+   - **no**: Exit workflow
 
-8. **Create Main Skill** (if needed):
-   Ask: "What should I call the main skill? (default: $MODULE_NAME, or 'skip'/exit/restart)"
-   __WAIT_USER_RESPONSE__
-   => IF response = "exit" → Exit workflow
-   => IF response = "restart" → Go to step 1
-   => IF response = "skip" → Go to step 9
-   => Save as $SKILL_NAME
+### Step 3: Generate Content (AI-creative)
 
-   Run: `.lola/modules/lola-manager/scripts/create-skill.sh $SKILL_NAME "$MODULE_PURPOSE"`
-   → Creates skill directory and SKILL.md with proper frontmatter
-   Teach: "SKILL.md is the entry point. Description is critical for discovery!"
+**Goal**: AI generates complete SKILL.md file content
 
-9. **Add Commands** (if needed):
-   Ask: "What commands should this module provide? (comma-separated, 'none', 'skip', exit, or restart)"
-   __WAIT_USER_RESPONSE__
-   => IF response = "exit" → Exit workflow
-   => IF response = "restart" → Go to step 1
-   => IF response = "skip" or "none" → Go to step 10
-   => Save as $COMMANDS
+1. **Generate complete SKILL.md content** as a single string:
+   - Include frontmatter (---\nname: MODULE_NAME\ndescription: ...\nallowed-tools: ...\n---)
+   - Include skill title (# MODULE_NAME Skill)
+   - Add comprehensive description
+   - Add "When to Use" section with bullet points
+   - Add examples section with concrete use cases
+   - Add any pattern-specific sections (workflows, best practices, etc.)
+   - Use proper markdown formatting
+   - Escape newlines as `\n` in JSON
 
-   For each command in $COMMANDS:
-     Ask: "What does /$MODULE_NAME-$COMMAND do?"
-     __WAIT_USER_RESPONSE__
-     Create commands/$COMMAND.md from template
-     Teach: "Commands use $ARGUMENTS for input, $1/$2 for positional args"
+2. **Optional: Generate README content** (can use template default):
+   - Installation instructions
+   - Usage examples
+   - License
 
-10. **Add Workflow Contexts** (if needed):
-    Ask: "What workflow steps need separate context files? (list, 'none', 'skip', exit, or restart)"
-    __WAIT_USER_RESPONSE__
-    => IF response = "exit" → Exit workflow
-    => IF response = "restart" → Go to step 1
-    => IF response = "skip" or "none" → Go to step 11
-    => Save as $CONTEXTS
+3. **Create content JSON file**:
+   ```bash
+   cat > /tmp/module-content.json <<EOF
+   {
+     "skill_content": "---\nname: $MODULE_NAME\ndescription: ...\n---\n\n# $MODULE_NAME Skill\n\n...",
+     "readme_content": "# $MODULE_NAME\n\n..."
+   }
+   EOF
+   ```
 
-    For each context in $CONTEXTS:
-      Create context/$CONTEXT.context from template
-      Include __WAIT_USER_RESPONSE__ markers
-      Teach: "Context files enable progressive loading - only load when triggered!"
+4. **Save plan JSON file**:
+   ```bash
+   echo "$PLAN_JSON" > /tmp/module-plan.json
+   ```
 
-11. **Add Templates** (if needed):
-    Ask: "What file templates does this need? (list, 'none', 'skip', exit, or restart)"
-    __WAIT_USER_RESPONSE__
-    => IF response = "exit" → Exit workflow
-    => IF response = "restart" → Go to step 1
-    => IF response = "skip" or "none" → Go to step 12
-    => Save as $TEMPLATES
+**Note**: The LLM generates complete file content, the script just writes it. This is simpler and gives full control over structure and formatting.
 
-    For each template:
-      Create templates/$TEMPLATE from template
-      Use {{VARIABLE}} placeholders
-      Teach: "Templates use {{PLACEHOLDERS}} that LLM substitutes with values"
+### Step 4: Build Module (Script-driven)
 
-12. **Add Scripts** (if needed):
-    Ask: "What automation scripts does this need? (bash/python, list, 'none', 'skip', exit, or restart)"
-    __WAIT_USER_RESPONSE__
-    => IF response = "exit" → Exit workflow
-    => IF response = "restart" → Go to step 1
-    => IF response = "skip" or "none" → Go to step 13
-    => Save as $SCRIPTS
+**Goal**: Script creates all files and structure
 
-    For each script:
-      Create scripts/$SCRIPT (bash or python)
-      Include --json flag support
-      Chmod +x
-      Teach: "Scripts handle heavy lifting - only output enters context!"
+1. **Determine output path**:
+   - Ask: "Where should I create the module? (default: ./MODULE_NAME)"
+   - If user provides path, use it
+   - Otherwise use `./$MODULE_NAME`
+   - Save as `OUTPUT_PATH`
 
-13. Update .lola/module.yml with all components:
-    ```yaml
-    type: lola/module
-    version: 0.1.0
-    description: $MODULE_PURPOSE
-    skills: [$SKILL_NAME]
-    commands: [$COMMANDS]
-    ```
+2. **Run module creation script**:
+   ```bash
+   RESULT_JSON=$(bash "$MODULE_ROOT/scripts/create-module.sh" \
+     --plan /tmp/module-plan.json \
+     --content /tmp/module-content.json \
+     --output "$OUTPUT_PATH" \
+     --json)
+   ```
 
-14. **Validate & Educate**:
-    Run: `lola mod info $MODULE_NAME`
-    Show complete structure
+3. **Parse result**:
+   - Extract: `success`, `module_path`, `files_created`, `validation`
+   - If `success` is false, show error and exit
+   - If successful, proceed to Step 5
 
-    "Your module follows Agent Skills best practices:
-    - ✅ Progressive disclosure (metadata → instructions → resources)
-    - ✅ Clear description with WHAT + WHEN
-    - ✅ Cross-compatible (Claude Code, Cursor, Gemini)
-    - ✅ Proper tool restrictions
-    - ✅ Focused components"
+### Step 5: Finalize & Guide (AI-education)
 
-15. **Generate README.md**:
-    Read and execute `.lola/modules/lola-manager/context/readme.context`
+**Goal**: Show results and guide next steps subtly
 
-16. Ask: "Add to Lola registry? (yes/no/exit/restart)"
-    __WAIT_USER_RESPONSE__
-    => IF response = "exit" → Exit workflow
-    => IF response = "restart" → Go to step 1
-    => IF response = "yes" → Run `lola mod add ./$MODULE_NAME`
+1. **Show created structure**:
+   ```
+   ✓ Module created successfully!
 
-17. Show next steps and celebrate:
-    "Next steps:
-    - Review README.md and customize examples
-    - Flesh out SKILL.md instructions
-    - Add examples to skills
-    - Implement script logic
-    - Test: lola install $MODULE_NAME -a claude-code
+   Location: {module_path}
+   Pattern: {pattern}
+   Files created: {count}
+   Validation: {validation status}
 
-    🎉 Module created successfully!"
+   Structure:
+   {list files_created with tree-like formatting}
+   ```
+
+2. **Explain next steps** (brief, no lecturing):
+   ```
+   Next steps:
+
+   1. Review the module:
+      cd {module_name}
+      cat skills/*/SKILL.md
+
+   2. Add to Lola registry:
+      lola mod add .
+
+   3. Install to your assistant:
+      lola install {module_name} -a claude-code
+
+   4. Test it out!
+   ```
+
+3. **Subtle suggestions** (max 2):
+   - If automation pattern: "Consider adding example templates in templates/"
+   - If workflow pattern: "You may want to expand context/{workflow}.md with detailed steps"
+   - Keep it brief and optional
+
+4. **Clean up temp files**:
+   ```bash
+   rm -f /tmp/module-plan.json /tmp/module-content.json
+   ```
+
+## Error Handling
+
+- **Script errors**: Show user-friendly message, suggest checking logs
+- **Validation failures**: Explain specific issue, offer to retry
+- **User cancellation**: Clean up temp files, exit gracefully
+
+## Control Commands
+
+At any step, user can say:
+- "stop" / "cancel": Exit workflow, clean up
+- "restart": Start over from Step 1
+- "back": Go to previous step (if applicable)
+
+## Notes
+
+- Keep conversation natural and efficient
+- Don't repeat information user already provided
+- Scripts handle all file operations
+- AI focuses on understanding intent and generating content
+- Guide subtly, don't lecture
+- This workflow exemplifies what it teaches
